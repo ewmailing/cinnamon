@@ -1,4 +1,4 @@
-project('Cinnamon', 'c', version : '6.6.7', meson_version : '>=0.56.0')
+project('Cinnamon', 'c', version : '6.4.8', meson_version : '>=0.56.0')
 
 gnome = import('gnome')
 i18n = import('i18n')
@@ -17,11 +17,9 @@ x_sessiondir = join_paths(datadir, 'xsessions')
 wayland_sessiondir = join_paths(datadir, 'wayland-sessions')
 schemadir = join_paths(datadir, 'glib-2.0', 'schemas')
 pkglibdir = join_paths(libdir, meson.project_name().to_lower())
+servicedir = join_paths(datadir, 'dbus-1', 'services')
 pkgdatadir = join_paths(datadir, meson.project_name().to_lower())
 po_dir = join_paths(meson.project_source_root(), 'po')
-
-dbus = dependency('dbus-1')
-servicedir = dbus.get_variable(pkgconfig: 'session_bus_services_dir', pkgconfig_define: ['datadir', datadir])
 
 # dependencies
 cjs = dependency('cjs-1.0', version: '>= 4.8.0')
@@ -29,7 +27,8 @@ clutter = dependency('muffin-clutter-0')
 cmenu = dependency('libcinnamon-menu-3.0', version: '>= 4.8.0')
 cogl = dependency('muffin-cogl-0')
 cogl_path = dependency('muffin-cogl-path-0')
-gcr = dependency('gcr-base-3', version: '>= 3.7.5')
+dbus = dependency('dbus-1')
+gcr = dependency('gcr-base-3', version:'>=3.7.5')
 gdkx11 = dependency('gdk-x11-3.0')
 gi = dependency('gobject-introspection-1.0', version: '>= 0.9.2')
 polkit = dependency('polkit-agent-1', version: '>= 0.100')
@@ -37,7 +36,7 @@ atk = dependency('atk-bridge-2.0')
 gio = dependency('gio-2.0', version: '>= 2.36.0')
 gio_unix = dependency('gio-unix-2.0')
 gl = dependency('gl')
-glib_version = '2.79.2'
+glib_version = '2.52.0'
 glib = dependency('glib-2.0', version: '>= ' + glib_version)
 gtk = dependency('gtk+-3.0', version: '>= 3.12.0')
 muffin = dependency('libmuffin-0', version: '>= 5.2.0')
@@ -48,21 +47,10 @@ X11 = dependency('x11')
 xml = dependency('libxml-2.0')
 
 nm_deps = []
-internal_nm_agent = false
-session_conf = configuration_data()
-session_conf.set('REQUIRED', '')
-
-nm_option = get_option('nm_agent')
-if nm_option == 'internal'
-    internal_nm_agent = true
+have_networkmanager = not get_option('disable_networkmanager')
+if have_networkmanager
     nm_deps += dependency('libnm', version: '>= 1.10.4')
     nm_deps += dependency('libsecret-1', version: '>= 0.18')
-    message('Building internal NetworkManager agent.')
-elif nm_option == 'external'
-    session_conf.set('REQUIRED', 'nm-applet;')
-    message('Requiring external NetworkManager agent.')
-else
-    message('Building without any NetworkManager support.')
 endif
 
 if get_option('build_recorder')
@@ -72,20 +60,19 @@ else
 	gstreamer = dependency('', required: false)
 	gstreamer_base = dependency('', required: false)
 endif
-message('Building recorder: @0@'.format(get_option('build_recorder')))
-
 
 # on some systems we need to find the math lib to make sure it builds
 cc = meson.get_compiler('c')
 math = cc.find_library('m', required: false)
 
+intltool_merge = find_program('intltool-merge')
 python = find_program('python3')
 
 # generate config.h
 cinnamon_conf = configuration_data()
 cinnamon_conf.set_quoted('VERSION', version)
 cinnamon_conf.set_quoted('GETTEXT_PACKAGE', meson.project_name().to_lower())
-cinnamon_conf.set('BUILT_NM_AGENT', internal_nm_agent)
+cinnamon_conf.set('HAVE_NETWORKMANAGER', have_networkmanager)
 
 have_mallinfo = cc.has_function('mallinfo', prefix: '#include <malloc.h>')
 if have_mallinfo
@@ -160,7 +147,7 @@ install_subdir(
 config_js_conf = configuration_data()
 config_js_conf.set('PACKAGE_NAME', meson.project_name().to_lower())
 config_js_conf.set('PACKAGE_VERSION', version)
-config_js_conf.set10('BUILT_NM_AGENT', internal_nm_agent)
+config_js_conf.set10('HAVE_NETWORKMANAGER', have_networkmanager)
 
 configure_file(
     input: 'js/misc/config.js.in',
@@ -169,19 +156,18 @@ configure_file(
     install_dir: 'share/cinnamon/js/misc/'
 )
 
-
-excluded_files = []
-if get_option('exclude_info_settings')
-    excluded_files += ['usr/share/applications/cinnamon-settings-info.desktop']
-    excluded_files += ['usr/share/cinnamon/cinnamon-settings/modules/cs_info.py']
-endif
-
 install_subdir(
     'files',
     install_dir: '/',
     strip_directory: true,
-    exclude_files : excluded_files
 )
+
+session_conf = configuration_data()
+if have_networkmanager
+    session_conf.set('REQUIRED', '')
+else
+    session_conf.set('REQUIRED', 'nm-applet;')
+endif
 
 session_files = ['cinnamon.session', 'cinnamon2d.session']
 if get_option('wayland')
